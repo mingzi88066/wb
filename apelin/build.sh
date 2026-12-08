@@ -9,7 +9,7 @@ set -eu
 PKG_ID="com.mz.wb"
 PKG_NAME="wb"
 LIB_NAME="wb"
-PKG_VERSION="0.0.5"
+PKG_VERSION="0.0.6"
 SHIP_FILTER="1"
 
 stage="$(mktemp -d "${TMPDIR:?}stage.XXXXXX")"
