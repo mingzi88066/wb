@@ -26,6 +26,11 @@ static os_log_t TweakLog(void) {
 
 static BOOL WBTitleMatches(NSString *title, NSSet<NSString *> *candidates) {
     NSString *trimmed = [title stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    // 带省略号的（「学习…」「共享…」）按去掉省略号后再比一次
+    while ([trimmed hasSuffix:@"…"] || [trimmed hasSuffix:@"..."]) {
+        trimmed = [trimmed substringToIndex:trimmed.length - ([trimmed hasSuffix:@"…"] ? 1 : 3)];
+        trimmed = [trimmed stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    }
     if ([candidates containsObject:trimmed]) {
         return YES;
     }
@@ -65,8 +70,9 @@ static BOOL WBTitleIsBlockedInTextMenu(NSString *title) {
         blocked = [NSSet setWithArray:@[
             @"共享", @"查看所选内容", @"查找所选内容", @"查询",
             @"新建快速备忘录", @"快速备忘录",
+            @"搜索网页", @"网页搜索", @"学习",
             @"Share", @"Look Up", @"Find Selection", @"Find Selected Text",
-            @"New Quick Note", @"Quick Note",
+            @"New Quick Note", @"Quick Note", @"Search Web", @"Search the Web", @"Learn",
         ]];
     });
     return WBTitleMatches(title, blocked);
