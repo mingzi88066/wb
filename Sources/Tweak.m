@@ -1,6 +1,13 @@
 // 菜单文本插件 —— 只保留「粘贴 / 复制 / 全选 / 翻译」，
-// 并额外去掉「自动填充、格式、添加链接」这三项。原有工程是 Theos/Logos，
+// 并额外去掉「自动填充、格式、添加链接」。原来是有界面的 Theos/Logos 工程，
 // 这里改写成普通 Objective-C，用 MSHookMessageEx 挂 hook。
+//
+// 两条路子一起用：
+//  1. 文本框的编辑菜单大多数走 canPerformAction:，按白名单拦。
+//  2. 「自动填充 / 格式 / 添加链接」是 UIKit 和 App 自己塞进菜单的 UIAction，
+//     不走 canPerformAction:，所以在菜单生成时按标题剔除：
+//     既挂 UIMenu 的构造方法，也挂 UITextContextMenuInteraction 的
+//     编辑菜单代理方法（真正决定屏幕上显示哪几项的也是它）。
 
 #import <UIKit/UIKit.h>
 #import <os/log.h>
@@ -15,10 +22,8 @@ static os_log_t TweakLog(void) {
     return log;
 }
 
-#pragma mark - 需要去掉的菜单项
+#pragma mark - 要去掉的菜单项
 
-// 精确匹配标题：UIKit 和 App 自己加的这些菜单项不走 canPerformAction:，
-// 只能在菜单生成时按标题剔除。
 static BOOL WBTitleIsBlocked(NSString *title) {
     if (title.length == 0) {
         return NO;
@@ -55,24 +60,8 @@ static BOOL WBAllowsAction(SEL action) {
 static UIMenu *(*OrigMenuWithTitle)(Class, SEL, NSString *, UIImage *, UIMenuIdentifier, UIMenuOptions, NSArray<UIMenuElement *> *);
 static UIMenu *(*OrigMenuWithChildren)(Class, SEL, NSArray<UIMenuElement *> *);
 
-#ifdef WB_DEBUG_MENU
-static void WBAppendTitles(NSArray<UIMenuElement *> *elements, int depth, NSMutableString *out) {
-    if (depth > 3) {
-        return;
-    }
-    for (UIMenuElement *element in elements) {
-        [out appendFormat:@"%@%@", out.length ? @"|" : @"", element.title];
-        if ([element isKindOfClass:[UIMenu class]]) {
-            [out appendString:@"["];
-            WBAppendTitles(((UIMenu *)element).children, depth + 1, out);
-            [out appendString:@"]"];
-        }
-    }
-}
-#endif
-
 static UIMenu *WBRebuildMenu(UIMenu *menu, NSArray<UIMenuElement *> *children) {
-    if (OrigMenuWithTitle == NULL || children.count == 0) {
+    if (OrigMenuWithTitle == NULL) {
         return nil;
     }
     return OrigMenuWithTitle([UIMenu class],
@@ -114,37 +103,60 @@ static NSArray<UIMenuElement *> *WBFilteredElements(NSArray<UIMenuElement *> *el
     return changed ? kept : elements;
 }
 
+// 把一个现成的菜单过滤一遍，没有要去的项就原样返回。
+static UIMenu *WBFilteredMenu(UIMenu *menu) {
+    if (menu == nil) {
+        return nil;
+    }
+    NSArray<UIMenuElement *> *children = menu.children;
+    if (children.count == 0) {
+        return menu;
+    }
+    NSArray<UIMenuElement *> *filtered = WBFilteredElements(children);
+    if (filtered == children) {
+        return menu;
+    }
+    UIMenu *rebuilt = WBRebuildMenu(menu, filtered);
+    return rebuilt != nil ? rebuilt : menu;
+}
+
+#pragma mark - UIMenu 构造钩子
+
 static UIMenu *HookMenuWithTitle(Class self, SEL _cmd,
                                  NSString *title, UIImage *image,
                                  UIMenuIdentifier identifier, UIMenuOptions options,
                                  NSArray<UIMenuElement *> *children) {
-#ifdef WB_DEBUG_MENU
-    {
-        NSMutableString *dump = [NSMutableString string];
-        WBAppendTitles(children, 0, dump);
-        os_log(TweakLog(), "wb 菜单(title=%{public}s): %{public}s", title.UTF8String, dump.UTF8String);
-    }
-#endif
     NSArray<UIMenuElement *> *filtered = WBFilteredElements(children);
-    if (filtered.count == 0 && children.count != 0) {
-        filtered = children;  // 全被去掉时留住菜单本身，免得 UIKit 拿到空菜单
-    }
     return OrigMenuWithTitle(self, _cmd, title, image, identifier, options, filtered);
 }
 
 static UIMenu *HookMenuWithChildren(Class self, SEL _cmd, NSArray<UIMenuElement *> *children) {
-#ifdef WB_DEBUG_MENU
-    {
-        NSMutableString *dump = [NSMutableString string];
-        WBAppendTitles(children, 0, dump);
-        os_log(TweakLog(), "wb 菜单: %{public}s", dump.UTF8String);
-    }
-#endif
-    NSArray<UIMenuElement *> *filtered = WBFilteredElements(children);
-    if (filtered.count == 0 && children.count != 0) {
-        filtered = children;
-    }
-    return OrigMenuWithChildren(self, _cmd, filtered);
+    return OrigMenuWithChildren(self, _cmd, WBFilteredElements(children));
+}
+
+#pragma mark - 文本编辑菜单代理钩子
+
+// -[UITextContextMenuInteraction editMenuInteraction:menuForConfiguration:suggestedActions:]
+// 是真正决定文本框编辑菜单显示哪些项的地方；App 自己加的那几项也在这里汇合。
+static UIMenu *(*OrigTextContextMenu)(id, SEL, UIEditMenuInteraction *, UIEditMenuConfiguration *, NSArray<UIMenuElement *> *);
+static UIMenu *(*OrigGenericMenuController)(id, SEL, UIEditMenuInteraction *, UIEditMenuConfiguration *, NSArray<UIMenuElement *> *);
+
+static UIMenu *HookTextContextMenu(id self, SEL _cmd,
+                                   UIEditMenuInteraction *interaction,
+                                   UIEditMenuConfiguration *configuration,
+                                   NSArray<UIMenuElement *> *suggestedActions) {
+    NSArray<UIMenuElement *> *filtered = WBFilteredElements(suggestedActions);
+    UIMenu *menu = OrigTextContextMenu(self, _cmd, interaction, configuration, filtered);
+    return WBFilteredMenu(menu);
+}
+
+static UIMenu *HookGenericMenuController(id self, SEL _cmd,
+                                         UIEditMenuInteraction *interaction,
+                                         UIEditMenuConfiguration *configuration,
+                                         NSArray<UIMenuElement *> *suggestedActions) {
+    NSArray<UIMenuElement *> *filtered = WBFilteredElements(suggestedActions);
+    UIMenu *menu = OrigGenericMenuController(self, _cmd, interaction, configuration, filtered);
+    return WBFilteredMenu(menu);
 }
 
 #pragma mark - 文本编辑菜单白名单
@@ -168,6 +180,19 @@ static BOOL HookedTextViewCanPerform(id self, SEL _cmd, SEL action, id sender) {
 
 #pragma mark - 装载
 
+static void WBHookDelegateClass(const char *name, IMP hook, IMP *original) {
+    Class cls = objc_getClass(name);
+    if (cls == Nil) {
+        return;
+    }
+    SEL sel = @selector(editMenuInteraction:menuForConfiguration:suggestedActions:);
+    if (class_getInstanceMethod(cls, sel) == NULL) {
+        return;
+    }
+    MSHookMessageEx(cls, sel, hook, original);
+    os_log(TweakLog(), "wb 已挂菜单代理 %{public}s", name);
+}
+
 __attribute__((constructor)) static void TweakInitialize(void) {
     os_log(TweakLog(), "ApelinLoaded %{public}s in %{public}s", APELIN_BUILD_ID, getprogname());
 
@@ -183,6 +208,9 @@ __attribute__((constructor)) static void TweakInitialize(void) {
                         (IMP)HookMenuWithChildren,
                         (IMP *)&OrigMenuWithChildren);
     }
+
+    WBHookDelegateClass("UITextContextMenuInteraction", (IMP)HookTextContextMenu, (IMP *)&OrigTextContextMenu);
+    WBHookDelegateClass("_UIEditMenuInteractionMenuController", (IMP)HookGenericMenuController, (IMP *)&OrigGenericMenuController);
 
     Class textFieldClass = objc_getClass("UITextField");
     if (textFieldClass != Nil) {

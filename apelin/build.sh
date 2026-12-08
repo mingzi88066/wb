@@ -5,6 +5,13 @@ set -eu
 : "${APELIN_BUILD_ID:?}" "${TMPDIR:?}"
 : "${APELIN_PREFIX?}"  # roothide 上是空的
 
+# 包的身份
+PKG_ID="com.mz.wb"
+PKG_NAME="wb"
+LIB_NAME="wb"
+PKG_VERSION="0.0.2"
+SHIP_FILTER="1"
+
 stage="$(mktemp -d "${TMPDIR:?}stage.XXXXXX")"
 trap 'rm -rf -- "${stage:?}"' EXIT
 
@@ -39,7 +46,7 @@ cd "${APELIN_PROJECT_ROOT:?}"
 
 COMMON="-dynamiclib -fobjc-arc -fvisibility=hidden -fobjc-weak -Wall -Wextra
  -Wno-unused-parameter -I${include}
- -DAPELIN_PACKAGE_ID=\"com.mz.wb\" -DAPELIN_BUILD_ID=\"${APELIN_BUILD_ID}\"
+ -DAPELIN_PACKAGE_ID=\"${PKG_ID}\" -DAPELIN_BUILD_ID=\"${APELIN_BUILD_ID}\"
  -framework Foundation -framework UIKit -L${libdir} -lsubstrate"
 
 if [ "${APELIN_BOOTSTRAP}" = "roothide" ]; then
@@ -53,7 +60,7 @@ else
     COMMON="${COMMON} -O0 -g -DWB_DEBUG_MENU=1"
 fi
 
-dylib="${stage}-wb.dylib"
+dylib="${stage}-${LIB_NAME}.dylib"
 case "${APELIN_BOOTSTRAP}" in
     roothide)
         # shellcheck disable=SC2086
@@ -72,13 +79,15 @@ ldid -S "${dylib:?}"
 
 libdir_pkg="${stage}${APELIN_PREFIX}/Library/MobileSubstrate/DynamicLibraries"
 mkdir -p "${libdir_pkg:?}" "${stage}/DEBIAN"
-cp -f "${dylib:?}" "${libdir_pkg}/wb.dylib"
-cp -f Layout/Library/MobileSubstrate/DynamicLibraries/wb.plist "${libdir_pkg}/wb.plist"
+cp -f "${dylib:?}" "${libdir_pkg}/${LIB_NAME}.dylib"
+if [ "${SHIP_FILTER:-1}" = "1" ]; then
+    cp -f Layout/Library/MobileSubstrate/DynamicLibraries/wb.plist "${libdir_pkg}/${LIB_NAME}.plist"
+fi
 
 cat > "${stage}/DEBIAN/control" <<EOF
-Package: com.mz.wb
-Name: wb
-Version: 0.0.2
+Package: ${PKG_ID}
+Name: ${PKG_NAME}
+Version: ${PKG_VERSION}
 Architecture: ${APELIN_ARCHITECTURE}
 Description: 删除菜单文本编辑
 Maintainer: mz

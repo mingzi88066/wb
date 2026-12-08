@@ -1,4 +1,9 @@
-// 过滤器：不写 Filter 键，让 dylib 注入到所有带 UIKit 的进程（SpringBoard 和各个 App），
-// 这样各 App 的文本菜单才会被处理。
+// 过滤器
 {
+    Filter = {
+        Bundles = (
+            "com.apple.springboard",
+            "com.apple.UIKit"
+        );
+    };
 }
