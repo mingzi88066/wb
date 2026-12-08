@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "projectID": "49551528-4f27-4e73-a2fb-f0271ae642d9",
+  "kind": "workspace",
+  "buildSystem": "external",
+  "displayName": "菜单文本插件",
+  "autoName": false,
+  "external": {
+    "script": "apelin/build.sh",
+    "interpreter": "sh",
+    "arguments": []
+  }
+}
