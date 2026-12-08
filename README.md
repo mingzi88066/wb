@@ -26,9 +26,9 @@ substrate 头文件和链接桩来自 Apelin 的 tweak 开发扩展，脚本用 
 
 ## 过滤器
 
-`Layout/Library/MobileSubstrate/DynamicLibraries/wb.plist` 是空字典：没有 `Filter` 键，dylib 会注入到所有进程，
-这样各个 App 的文本菜单也会被处理（原来的过滤器只写了 `com.apple.springboard` 和 `com.apple.UIKit`，App 里不会加载）。
-只想在个别 App 里生效时，在这里加 `Filter → Bundles` 列表即可。
+`Layout/Library/MobileSubstrate/DynamicLibraries/wb.plist` 沿用原工程的写法：
+`Bundles = (com.apple.springboard, com.apple.UIKit)`。实测这样已经能在 App（如备忘录、Safari）里加载，
+因为进程里加载了 UIKit 就算命中；`com.apple.UIKit` 这一项不要删。
 
 ## 测试
 
